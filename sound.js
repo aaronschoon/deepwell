@@ -1,0 +1,12 @@
+// Plays the recorded noises from where they happen, and keeps the well humming.
+import {LINES} from './lines.js';
+const N=['shriek0','shriek1','shriek2','freak','roar','bigroar','bigpain','clicks','breath','groan','creak','step0','step1','step2','rung0','rung1','rung2','skit0','skit1','skit2','drip0','drip1','drip2','click','shake','spark','lever','winch','hatch','slam','sting','heart','lamp','whoosh','dawn',...Object.keys(LINES)],buf={},raw={};
+for(const n of N)fetch('snd/'+n+'.mp3').then(r=>r.arrayBuffer()).then(b=>raw[n]=b).catch(()=>{});for(const n of['drone','dread'])fetch('snd/'+n+'.wav').then(r=>r.arrayBuffer()).then(b=>raw[n]=b).catch(()=>{});
+let ac,out,dread,drone,live=0;
+export const ready=()=>!!ac;
+export function start(){if(ac){ac.resume();return}try{ac=new AudioContext()}catch{return}const c=ac.createDynamicsCompressor();c.threshold.value=-14;c.ratio.value=5;out=ac.createGain();out.gain.value=.95;out.connect(c).connect(ac.destination);setInterval(()=>{for(const k in raw){const b=raw[k];delete raw[k];ac.decodeAudioData(b).then(d=>{buf[k]=d;if(k==='drone'||k==='dread'){const s=ac.createBufferSource(),g=ac.createGain();s.buffer=d;s.loop=true;g.gain.value=k==='drone'?.30:0;s.connect(g).connect(out);s.start();k==='drone'?drone=g:dread=g}}).catch(()=>{})}},120)}
+export function play(n,p,v=1,rate=1){if(!ac||!buf[n]||live>26&&/^(skit|step|drip)/.test(n))return null;const s=ac.createBufferSource(),g=ac.createGain();s.buffer=buf[n];s.playbackRate.value=rate;g.gain.value=v;s.connect(g);if(p){const a=ac.createPanner();a.panningModel='HRTF';a.distanceModel='inverse';a.refDistance=2.4;a.rolloffFactor=1.05;a.positionX?(a.positionX.value=p.x,a.positionY.value=p.y,a.positionZ.value=p.z):a.setPosition(p.x,p.y,p.z);g.connect(a).connect(out)}else g.connect(out);live++;s.onended=()=>{live--};s.start();return{stop(t=.15){g.gain.setTargetAtTime(0,ac.currentTime,t/3);try{s.stop(ac.currentTime+t)}catch{}}}}
+export function ears(h,f,u){if(!ac)return;const L=ac.listener;if(L.forwardX){L.positionX.value=h.x;L.positionY.value=h.y;L.positionZ.value=h.z;L.forwardX.value=f.x;L.forwardY.value=f.y;L.forwardZ.value=f.z;L.upX.value=u.x;L.upY.value=u.y;L.upZ.value=u.z}else{L.setPosition(h.x,h.y,h.z);L.setOrientation(f.x,f.y,f.z,u.x,u.y,u.z)}}
+export function mood(k){if(dread)dread.gain.setTargetAtTime(k*.16,ac.currentTime,.5)}
+export function hush(k){if(drone)drone.gain.setTargetAtTime(.30*k,ac.currentTime,.8)}
+export const pause=v=>{if(ac)v?ac.suspend():ac.resume()};

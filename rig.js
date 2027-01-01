@@ -1,0 +1,33 @@
+// Loads the sculpted creatures and bends them. Every bone is placed directly in model space, so a limb can be put anywhere and thrash freely.
+import * as T from 'three';
+const V=(x=0,y=0,z=0)=>new T.Vector3(x,y,z),Q=()=>new T.Quaternion();
+const _a=V(),_b=V(),_c=V(),_d=V(),_x=V(),_y=V(),_z=V(),_m=new T.Matrix4(),_q=Q(),_r=Q();
+export const skinU={bump:{value:null},wet:{value:1}};
+export async function load(name){const b=await(await fetch('tex/'+name+'.bin')).arrayBuffer(),hl=new DataView(b).getUint32(0,true),h=JSON.parse(new TextDecoder().decode(new Uint8Array(b,4,hl)));let o=4+hl;const take=(A,n)=>{const a=new A(b,o,n);o+=n*A.BYTES_PER_ELEMENT;return a},n=h.n;
+ const p=take(Int16Array,n*4),N=take(Int8Array,n*4),C=take(Uint8Array,n*4),I=take(Uint8Array,n*4),W=take(Uint8Array,n*4),t=take(Uint32Array,h.t*3),P=new Float32Array(n*3);for(let i=0;i<n;i++)for(let k=0;k<3;k++)P[i*3+k]=p[i*4+k]*h.q;
+ const g=new T.BufferGeometry();g.setAttribute('position',new T.BufferAttribute(P,3));g.setAttribute('rest',new T.BufferAttribute(P,3));g.setAttribute('normal',new T.BufferAttribute(N,4,true));g.setAttribute('color',new T.BufferAttribute(C,4,true));g.setAttribute('skinIndex',new T.BufferAttribute(I,4));g.setAttribute('skinWeight',new T.BufferAttribute(W,4,true));g.setIndex(new T.BufferAttribute(t,1));g.boundingSphere=new T.Sphere(V(0,1,0),3);return{g,h}}
+// wet skin: fine creases come from one normal map laid on from three sides of the creature's resting shape
+export function skin(o={}){const m=new T.MeshStandardMaterial({vertexColors:true,color:0x8c8c8c,roughness:.52,metalness:0,envMapIntensity:.5,...o.m});const s=o.scale||3.2,k=o.bump??.9;m.customProgramCacheKey=()=>'skin'+s+k;m.onBeforeCompile=S=>{S.uniforms.bump=skinU.bump;
+  S.vertexShader=S.vertexShader.replace('#include <common>','#include <common>\nattribute vec3 rest;varying vec3 vR,vRN;').replace('#include <begin_vertex>','#include <begin_vertex>\nvR=rest;vRN=normal.xyz;');
+  S.fragmentShader=S.fragmentShader.replace('#include <common>','#include <common>\nvarying vec3 vR,vRN;uniform sampler2D bump;').replace('#include <normal_fragment_maps>',`{vec3 w=pow(abs(normalize(vRN)),vec3(4.));w/=w.x+w.y+w.z;vec2 h=(texture2D(bump,vR.zy*${s.toFixed(2)}).xy*w.x+texture2D(bump,vR.xz*${s.toFixed(2)}).xy*w.y+texture2D(bump,vR.xy*${s.toFixed(2)}).xy*w.z)*2.-1.;
+   vec3 dx=dFdx(-vViewPosition),dy=dFdy(-vViewPosition);vec3 t=normalize(dx),bt=normalize(cross(normal,t));normal=normalize(normal+(t*h.x+bt*h.y)*${k.toFixed(2)});}`).replace('#include <roughnessmap_fragment>',`float roughnessFactor=roughness*(.72+.5*texture2D(bump,vR.xy*${(s*.37).toFixed(2)}+vR.zz*.3).x);`)};return m}
+const basis=(q,d,p)=>{_x.copy(d).normalize();_z.copy(p).addScaledVector(_x,-_x.dot(p));if(_z.lengthSq()<1e-6)_z.set(.01,.3,1).addScaledVector(_x,-_x.dot(_z));_z.normalize();_y.crossVectors(_z,_x);return q.setFromRotationMatrix(_m.makeBasis(_x,_y,_z))};
+const eyeG=new T.SphereGeometry(1,10,8);
+export class Rig{
+ constructor(A,mat,fs=1){const J={};for(const k in A.h.joints)J[k]=V(...A.h.joints[k]);this.J=J;const mir=v=>V(-v.x,v.y,v.z),D=V().subVectors(J.wri,J.elb).normalize(),f=J.wri.clone().addScaledVector(D,.1*fs);
+  this.o=[J.pel,J.wai,J.nec,J.hea,J.jaw,J.sho,J.elb,J.wri,mir(J.sho),mir(J.elb),mir(J.wri),J.hip,J.kne,J.ank,mir(J.hip),mir(J.kne),mir(J.ank),f,mir(f)];
+  const m=this.mesh=new T.SkinnedMesh(A.g,mat);m.frustumCulled=false;m.castShadow=true;m.receiveShadow=true;this.b=this.o.map(p=>{const b=new T.Bone();b.position.copy(p);m.add(b);return b});m.bind(new T.Skeleton(this.b,this.o.map(p=>new T.Matrix4().makeTranslation(-p.x,-p.y,-p.z))),new T.Matrix4());
+  this.eyeM=new T.MeshBasicMaterial({color:0});this.eyes=[];for(const[x,y,z,r]of A.h.eyes)for(const s of[1,-1]){const e=new T.Mesh(eyeG,this.eyeM);e.scale.setScalar(r);e.position.set(x*s-this.o[3].x,y-this.o[3].y,z-this.o[3].z);this.b[3].add(e);this.eyes.push(e)}
+  this.fr=[];for(const[a,b,c,pz]of[[5,6,7,-1],[8,9,10,-1],[11,12,13,1],[14,15,16,1]]){const d1=V().subVectors(this.o[b],this.o[a]),d2=V().subVectors(this.o[c],this.o[b]),p=V(0,0,pz);this.fr.push({a,b,c,l1:d1.length(),l2:d2.length(),r1:basis(Q(),d1,p).invert(),r2:basis(Q(),d2,p).invert(),d2:d2.clone().normalize(),rh:null})}
+  for(let i=0;i<4;i++){const f=this.fr[i],s=i%2?-1:1;f.rh=i<2?basis(Q(),f.d2,V(0,.45,-.9)).invert():basis(Q(),V(.1*s,-.3,1),V(0,1,0)).invert()}
+  // what the animation sets each frame, in model space
+  this.P=J.pel.clone();this.qp=Q();this.qc=Q();this.qn=Q();this.qh=Q();this.jaw=0;this.curl=.3;this.look=0;this.lq=Q();
+  this.t=[0,1,2,3].map(i=>({p:this.o[this.fr[i].c].clone(),pole:V(0,0,i<2?-1:1),d:null,u:null,flop:Q()}))}
+ // root, lengths and target in; joint positions and rotations out
+ limb(i,root){const f=this.fr[i],t=this.t[i],B=this.b;_a.subVectors(t.p,root);let d=_a.length();const M=(f.l1+f.l2)*.998;if(d>M){_a.multiplyScalar(M/d);d=M}const mn=Math.abs(f.l1-f.l2)*1.05+.02;if(d<mn){_a.setLength(mn);d=mn}const x=(d*d+f.l1*f.l1-f.l2*f.l2)/(2*d),h=Math.sqrt(Math.max(0,f.l1*f.l1-x*x));_b.copy(_a).divideScalar(d);_c.copy(t.pole).addScaledVector(_b,-_b.dot(t.pole));if(_c.lengthSq()<1e-6)_c.set(0,1,.1);_c.normalize();
+  const e=B[f.b].position.copy(root).addScaledVector(_b,x).addScaledVector(_c,h),w=B[f.c].position.copy(root).add(_a);B[f.a].position.copy(root);_d.copy(_c);basis(_q,_a.subVectors(e,root),_d);B[f.a].quaternion.copy(_q).multiply(f.r1);basis(_q,_a.subVectors(w,e),_d);B[f.b].quaternion.copy(_q).multiply(f.r2);
+  if(t.d){basis(_q,t.d,t.u);B[f.c].quaternion.copy(_q).multiply(f.rh)}else B[f.c].quaternion.copy(B[f.b].quaternion);B[f.c].quaternion.multiply(t.flop);
+  if(i<2){const k=B[17+i],o=this.o;k.position.subVectors(o[17+i],o[f.c]).applyQuaternion(B[f.c].quaternion).add(w);_a.crossVectors(f.d2,V(0,.45,-.9)).normalize();k.quaternion.copy(B[f.c].quaternion).multiply(_r.setFromAxisAngle(_a,-this.curl))}}
+ solve(){const B=this.b,o=this.o,at=(i,par)=>B[i].position.subVectors(o[i],o[par]).applyQuaternion(B[par].quaternion).add(B[par].position);B[0].position.copy(this.P);B[0].quaternion.copy(this.qp);at(1,0);B[1].quaternion.copy(this.qp).multiply(this.qc);at(2,1);B[2].quaternion.copy(B[1].quaternion).multiply(this.qn);at(3,2);B[3].quaternion.copy(B[2].quaternion).multiply(this.qh);if(this.look)B[3].quaternion.slerp(this.lq,this.look);at(4,3);B[4].quaternion.copy(B[3].quaternion).multiply(_r.setFromAxisAngle(_x.set(1,0,0),this.jaw));
+  for(let i=0;i<4;i++){const f=this.fr[i],p=i<2?1:0;this.limb(i,V().subVectors(o[f.a],o[p]).applyQuaternion(B[p].quaternion).add(B[p].position))}}
+ shine(r,g,b){this.eyeM.color.setRGB(r,g,b)}}
